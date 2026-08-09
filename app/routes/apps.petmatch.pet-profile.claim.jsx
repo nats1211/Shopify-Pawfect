@@ -15,17 +15,19 @@ export const action = async ({ request }) => {
         return Response.json({ error: "Invalid JSON body" }, { status: 400 });
     }
 
-    const { petProfileId, customerId } = body;
+    const { petProfileId, shopifyCustomerId } = body;
 
-    if (!petProfileId || !customerId) {
+    if (!petProfileId || !shopifyCustomerId) {
         return Response.json({ error: 'Pet profile ID and customer ID are required' })
     }
 
     try {
-        const profile = await claimPetProfile({ petProfileId, customerId })
+        const profile = await claimPetProfile({ petProfileId, customerId: shopifyCustomerId })
         return Response.json({ profile }, { status: 200 })
     } catch (error) {
-        console.error("Failed to claim pet profile:", error);
-        return Response.json({ error: "Failed to claim pet profile" }, { status: 500 })
+        return Response.json(
+            { error: "Failed to claim pet profile" },
+            { status: 500 }
+        );
     }
 }

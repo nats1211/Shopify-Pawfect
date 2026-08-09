@@ -1,6 +1,6 @@
-import { useLoaderData, useFetcher } from "react-router";
+import { useLoaderData, useFetcher, useNavigate } from "react-router";
 import { authenticate } from "../shopify.server";
-import { getProductWithMetadata, saveProductMetadata } from '../services/product.server'
+import { getProductWithMetadata, getProductsWithMetadata, saveProductMetadata } from '../services/product.server'
 import {
     CATEGORY_OPTIONS,
     PET_TYPE_OPTIONS,
@@ -15,10 +15,35 @@ export const loader = async ({ request }) => {
     const url = new URL(request.url);
     const productId = url.searchParams.get('id');
 
-    const { productTitle, shopifyCategory, metadata } =
-        await getProductWithMetadata(admin, productId);
+    // Fetch the current product's details and the full list (same list the
+    // Products index page uses) in parallel, so Next/Previous match that order.
+    const [{ productTitle, shopifyCategory, metadata }, products] = await Promise.all([
+        getProductWithMetadata(admin, productId),
+        getProductsWithMetadata(admin),
+    ]);
 
-    return { productId, productTitle, metadata, shopifyCategory }
+    const currentIndex = products.findIndex(
+        (p) => p.id.split("/").pop() === productId
+    );
+
+    const prevProduct = currentIndex > 0 ? products[currentIndex - 1] : null;
+    const nextProduct =
+        currentIndex !== -1 && currentIndex < products.length - 1
+            ? products[currentIndex + 1]
+            : null;
+
+    return {
+        productId,
+        productTitle,
+        metadata,
+        shopifyCategory,
+        prevProduct: prevProduct
+            ? { id: prevProduct.id.split("/").pop(), title: prevProduct.title }
+            : null,
+        nextProduct: nextProduct
+            ? { id: nextProduct.id.split("/").pop(), title: nextProduct.title }
+            : null,
+    };
 };
 
 export const action = async ({ request }) => {
@@ -48,96 +73,445 @@ export const action = async ({ request }) => {
 };
 
 export default function ProductMetadataPage() {
-    const { productId, productTitle, metadata, shopifyCategory } = useLoaderData();
-    const fetcher = useFetcher();
+    const {
+        productId,
+        productTitle,
+        metadata,
+        shopifyCategory,
+        prevProduct,
+        nextProduct,
+    } = useLoaderData();
 
-    const suggestedCategory = metadata?.category
-        || mapShopifyCategoryToEnum(shopifyCategory?.name);
+    const fetcher = useFetcher();
+    const navigate = useNavigate();
+
+    const suggestedCategory =
+        metadata?.category ||
+        mapShopifyCategoryToEnum(shopifyCategory?.name);
 
     const isSaving = fetcher.state === "submitting";
     const result = fetcher.data;
 
+    const goToProduct = (product) => {
+        if (!product) return;
+
+        navigate(
+            `/app/product-config?id=${product.id}&title=${encodeURIComponent(
+                product.title
+            )}`
+        );
+    };
+
     return (
         <s-page heading={productTitle || "Product Configuration"}>
+            {/* Top Navigation */}
             <s-section>
-                <s-box padding="400" borderWidth="025" borderRadius="200" minInlineSize="200px" background="#f9f9f9" boxShadow="card">
-                    <s-stack gap="100">
-                        <s-text variant='headingMd' weight='bold'>{productTitle}</s-text>
-                        <s-text tone="subdued" size='sm'>Shopify Product ID: {productId}</s-text>
-                        {shopifyCategory && (
-                            <s-text tone="subdued" size='sm'>Shopify Category: {shopifyCategory.fullName}</s-text>
-                        )}
-                        <s-badge tone={metadata ? 'success' : 'warning'}>
-                            {metadata ? 'Configured' : 'Not Configured'}
-                        </s-badge>
-                    </s-stack>
-                </s-box>
+                <div
+                    style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: "16px",
+                    }}
+                >
+                    <s-button onClick={() => navigate("/app/products")}>
+                        ← Back to Products
+                    </s-button>
+
+                    <div
+                        style={{
+                            display: "flex",
+                            gap: "8px",
+                        }}
+                    >
+                        <s-button
+                            disabled={!prevProduct}
+                            onClick={() => goToProduct(prevProduct)}
+                        >
+                            ← Previous
+                        </s-button>
+
+                        <s-button
+                            disabled={!nextProduct}
+                            onClick={() => goToProduct(nextProduct)}
+                        >
+                            Next →
+                        </s-button>
+                    </div>
+                </div>
             </s-section>
 
-            {/* success / error banner */}
+            {/* Success / Error */}
             {result?.ok && (
                 <s-section>
-                    <s-banner tone="success">Configuration saved successfully.</s-banner>
+                    <s-banner tone="success">
+                        Configuration saved successfully.
+                    </s-banner>
                 </s-section>
             )}
+
             {result?.ok === false && (
                 <s-section>
-                    <s-banner tone="critical">{result.error}</s-banner>
+                    <s-banner tone="critical">
+                        {result.error}
+                    </s-banner>
                 </s-section>
             )}
 
+            {/* Main Layout */}
             <s-section>
-                <s-box borderWidth="025" borderRadius="200" boxShadow="card" overflow="hidden">
-                    <s-box padding="500">
-                        <s-text variant="headingMd" fontWeight="semibold">
-                            Recommendation Configuration
-                        </s-text>
-                    </s-box>
+                <div
+                    style={{
+                        display: "grid",
+                        gridTemplateColumns: "320px 1fr",
+                        gap: "24px",
+                        alignItems: "start",
+                    }}
+                >
+                    {/* SIDEBAR */}
+                    <div>
+                        <s-box
+                            borderWidth="025"
+                            borderRadius="300"
+                            padding="500"
+                            boxShadow="card"
+                        >
+                            <div
+                                style={{
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: "16px",
+                                }}
+                            >
+                                <div>
+                                    <s-text
+                                        variant="headingMd"
+                                        fontWeight="semibold"
+                                    >
+                                        {productTitle}
+                                    </s-text>
+                                </div>
 
-                    <fetcher.Form method="post">
-                        <input type="hidden" name="productId" value={productId} />
+                                <s-badge
+                                    tone={
+                                        metadata
+                                            ? "success"
+                                            : "warning"
+                                    }
+                                >
+                                    {metadata
+                                        ? "Configured"
+                                        : "Needs Configuration"}
+                                </s-badge>
 
-                        <s-box paddingInline="500" paddingBlockEnd="500">
-                            <s-select label="Category" name="category" value={suggestedCategory || ""}>
-                                {CATEGORY_OPTIONS.map((opt) => (
-                                    <s-option key={opt.value} value={opt.value}>{opt.label}</s-option>
-                                ))}
-                            </s-select>
+                                <div>
+                                    <s-text
+                                        variant="bodySm"
+                                        tone="subdued"
+                                    >
+                                        Product ID
+                                    </s-text>
 
-                            <s-select label="Pet Type" name="petType" value={metadata?.petType || ""}>
-                                {PET_TYPE_OPTIONS.map((opt) => (
-                                    <s-option key={opt.value} value={opt.value}>{opt.label}</s-option>
-                                ))}
-                            </s-select>
+                                    <div>{productId}</div>
+                                </div>
 
-                            <s-select label="Age Group" name="ageGroup" value={metadata?.ageGroup || ""}>
-                                {AGE_GROUP_OPTIONS.map((opt) => (
-                                    <s-option key={opt.value} value={opt.value}>{opt.label}</s-option>
-                                ))}
-                            </s-select>
+                                {shopifyCategory && (
+                                    <div>
+                                        <s-text
+                                            variant="bodySm"
+                                            tone="subdued"
+                                        >
+                                            Shopify Category
+                                        </s-text>
 
-                            <s-select label="Size" name="size" value={metadata?.size || ""}>
-                                {SIZE_OPTIONS.map((opt) => (
-                                    <s-option key={opt.value} value={opt.value}>{opt.label}</s-option>
-                                ))}
-                            </s-select>
+                                        <div>
+                                            {shopifyCategory.fullName}
+                                        </div>
+                                    </div>
+                                )}
 
-                            <s-select label="Activity Level" name="activityLevel" value={metadata?.activityLevel || ""}>
-                                {ACTIVITY_LEVEL_OPTIONS.map((opt) => (
-                                    <s-option key={opt.value} value={opt.value}>{opt.label}</s-option>
-                                ))}
-                            </s-select>
+                                {suggestedCategory && (
+                                    <div>
+                                        <s-text
+                                            variant="bodySm"
+                                            tone="subdued"
+                                        >
+                                            Suggested Category
+                                        </s-text>
+
+                                        <s-badge tone="info">
+                                            {CATEGORY_OPTIONS.find(
+                                                (c) =>
+                                                    c.value ===
+                                                    suggestedCategory
+                                            )?.label ??
+                                                suggestedCategory}
+                                        </s-badge>
+                                    </div>
+                                )}
+                            </div>
                         </s-box>
 
-                        <s-box padding="400" borderBlockStartWidth="025">
-                            <s-stack direction="inline" justifyContent="end">
-                                <s-button type="submit" variant="primary" disabled={isSaving}>
-                                    {isSaving ? "Saving..." : "Save Configuration"}
-                                </s-button>
-                            </s-stack>
+                        <div style={{ height: "16px" }} />
+
+                        <s-box
+                            borderWidth="025"
+                            borderRadius="300"
+                            padding="400"
+                            boxShadow="card"
+                        >
+                            <s-text
+                                variant="headingSm"
+                                fontWeight="semibold"
+                            >
+                                Recommendation Preview
+                            </s-text>
+
+                            <div
+                                style={{
+                                    marginTop: "12px",
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: "8px",
+                                }}
+                            >
+                                <div>
+                                    ✓ {metadata?.petType || "Pet Type"}
+                                </div>
+
+                                <div>
+                                    ✓ {metadata?.ageGroup || "Age Group"}
+                                </div>
+
+                                <div>
+                                    ✓ {metadata?.size || "Size"}
+                                </div>
+
+                                <div>
+                                    ✓{" "}
+                                    {metadata?.activityLevel ||
+                                        "Activity Level"}
+                                </div>
+                            </div>
                         </s-box>
-                    </fetcher.Form>
-                </s-box>
+                    </div>
+
+                    {/* MAIN FORM */}
+                    <div>
+                        <s-box
+                            borderWidth="025"
+                            borderRadius="300"
+                            boxShadow="card"
+                            overflow="hidden"
+                        >
+                            <s-box padding="500">
+                                <s-text
+                                    variant="headingLg"
+                                    fontWeight="semibold"
+                                >
+                                    Recommendation Configuration
+                                </s-text>
+
+                                <div
+                                    style={{
+                                        marginTop: "4px",
+                                        color: "#6d7175",
+                                    }}
+                                >
+                                    Configure how this product matches pet
+                                    profiles.
+                                </div>
+                            </s-box>
+
+                            <fetcher.Form method="post">
+                                <input
+                                    type="hidden"
+                                    name="productId"
+                                    value={productId}
+                                />
+
+                                <s-box
+                                    paddingInline="500"
+                                    paddingBlockEnd="500"
+                                >
+                                    {/* Classification */}
+                                    <div
+                                        style={{
+                                            marginBottom: "28px",
+                                        }}
+                                    >
+                                        <s-text
+                                            variant="headingMd"
+                                            fontWeight="semibold"
+                                        >
+                                            Product Classification
+                                        </s-text>
+
+                                        <div
+                                            style={{
+                                                marginTop: "16px",
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: "16px",
+                                            }}
+                                        >
+                                            <s-select
+                                                label="Category"
+                                                name="category"
+                                                value={
+                                                    suggestedCategory ||
+                                                    ""
+                                                }
+                                            >
+                                                {CATEGORY_OPTIONS.map(
+                                                    (opt) => (
+                                                        <s-option
+                                                            key={opt.value}
+                                                            value={
+                                                                opt.value
+                                                            }
+                                                        >
+                                                            {opt.label}
+                                                        </s-option>
+                                                    )
+                                                )}
+                                            </s-select>
+
+                                            <s-select
+                                                label="Pet Type"
+                                                name="petType"
+                                                value={
+                                                    metadata?.petType ||
+                                                    ""
+                                                }
+                                            >
+                                                {PET_TYPE_OPTIONS.map(
+                                                    (opt) => (
+                                                        <s-option
+                                                            key={opt.value}
+                                                            value={
+                                                                opt.value
+                                                            }
+                                                        >
+                                                            {opt.label}
+                                                        </s-option>
+                                                    )
+                                                )}
+                                            </s-select>
+                                        </div>
+                                    </div>
+
+                                    {/* Matching */}
+                                    <div>
+                                        <s-text
+                                            variant="headingMd"
+                                            fontWeight="semibold"
+                                        >
+                                            Pet Matching Criteria
+                                        </s-text>
+
+                                        <div
+                                            style={{
+                                                marginTop: "16px",
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: "16px",
+                                            }}
+                                        >
+                                            <s-select
+                                                label="Age Group"
+                                                name="ageGroup"
+                                                value={
+                                                    metadata?.ageGroup ||
+                                                    ""
+                                                }
+                                            >
+                                                {AGE_GROUP_OPTIONS.map(
+                                                    (opt) => (
+                                                        <s-option
+                                                            key={opt.value}
+                                                            value={
+                                                                opt.value
+                                                            }
+                                                        >
+                                                            {opt.label}
+                                                        </s-option>
+                                                    )
+                                                )}
+                                            </s-select>
+
+                                            <s-select
+                                                label="Size"
+                                                name="size"
+                                                value={
+                                                    metadata?.size || ""
+                                                }
+                                            >
+                                                {SIZE_OPTIONS.map(
+                                                    (opt) => (
+                                                        <s-option
+                                                            key={opt.value}
+                                                            value={
+                                                                opt.value
+                                                            }
+                                                        >
+                                                            {opt.label}
+                                                        </s-option>
+                                                    )
+                                                )}
+                                            </s-select>
+
+                                            <s-select
+                                                label="Activity Level"
+                                                name="activityLevel"
+                                                value={
+                                                    metadata?.activityLevel ||
+                                                    ""
+                                                }
+                                            >
+                                                {ACTIVITY_LEVEL_OPTIONS.map(
+                                                    (opt) => (
+                                                        <s-option
+                                                            key={opt.value}
+                                                            value={
+                                                                opt.value
+                                                            }
+                                                        >
+                                                            {opt.label}
+                                                        </s-option>
+                                                    )
+                                                )}
+                                            </s-select>
+                                        </div>
+                                    </div>
+                                </s-box>
+
+                                <s-box
+                                    padding="400"
+                                    borderBlockStartWidth="025"
+                                >
+                                    <div
+                                        style={{
+                                            display: "flex",
+                                            justifyContent:
+                                                "flex-end",
+                                        }}
+                                    >
+                                        <s-button
+                                            type="submit"
+                                            variant="primary"
+                                            disabled={isSaving}
+                                        >
+                                            {isSaving
+                                                ? "Saving..."
+                                                : "Save Configuration"}
+                                        </s-button>
+                                    </div>
+                                </s-box>
+                            </fetcher.Form>
+                        </s-box>
+                    </div>
+                </div>
             </s-section>
         </s-page>
     );

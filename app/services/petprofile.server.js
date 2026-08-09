@@ -57,9 +57,16 @@ export async function claimPetProfile({ petProfileId, shopifyCustomerId }) {
     .set({ shopifyCustomerId })
     .where(
       and(
-        eq(petProfiles.id, petProfileId),
+        eq(petProfiles.id, Number(petProfileId)),
         isNull(petProfiles.shopifyCustomerId),
       ),
     );
-  return getProfileById(petProfileId);
+
+  const profile = await getProfileById(Number(petProfileId));
+
+  if (!profile) {
+    throw new Error("Profile not found");
+  }
+
+  return profile;
 }

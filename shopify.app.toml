@@ -1,7 +1,7 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "30224a5e436fdff08867ee55aace7450"
-application_url = "https://import-counties-requirements-watches.trycloudflare.com"
+application_url = "https://hebrew-institution-clips-harold.trycloudflare.com"
 embedded = true
 name = "Pawfect"
 
@@ -45,12 +45,12 @@ api_version = "2026-10"
   topics = [ "app/scopes_update" ]
 
 [app_proxy]
-   url = "https://import-counties-requirements-watches.trycloudflare.com/apps/petmatch"
+   url = "https://hebrew-institution-clips-harold.trycloudflare.com/apps/petmatch"
    subpath = "petmatch"
    prefix = "apps"
 
 [auth]
-redirect_urls = [ "https://import-counties-requirements-watches.trycloudflare.com" ]
+redirect_urls = [ "https://hebrew-institution-clips-harold.trycloudflare.com" ]
 
 [build]
 automatically_update_urls_on_dev = true
